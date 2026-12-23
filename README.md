@@ -1,10 +1,15 @@
-# Computer-Use Automation System
+# ReplayKit
 
-An LLM discovers how to accomplish a goal in a legacy back-office UI **once**, that
-run is captured as a typed, versioned **capability artifact**, and a **deterministic
-replay engine** re-runs the artifact in production **without the LLM** — with stable
-targeting, an explicit error taxonomy, safety guardrails, and a real human-in-the-loop
-handoff.
+**Computer-use automation: an LLM learns a workflow once, then it replays deterministically.**
+
+Automate workflows in **any web application that has no API**, without paying for an
+LLM on every run.
+
+An LLM figures out how to accomplish a goal in a web UI **once**. That run is captured
+as a typed, versioned **capability artifact**: a reusable, parameterized recipe. A
+**deterministic replay engine** then re-runs the artifact in production **without the
+LLM**, with stable element targeting, an explicit error taxonomy, safety guardrails,
+and a real human-in-the-loop handoff.
 
 > The model discovers. The artifact becomes a reusable capability. Deterministic replay is how the AI agent invokes it in production.
 
@@ -12,13 +17,73 @@ See **[REPORT.md](REPORT.md)** for the design write-up (architecture, schema, de
 
 ---
 
+## Why
+
+Many critical business systems (ERPs, claims portals, carrier sites, HR tools,
+internal admin panels) have **no API**: the only way in is the UI. Pure LLM agents can
+operate these UIs, but they are slow, costly per run, and non-deterministic, which is
+hard to accept for repeated or regulated work. Classic scripted RPA is deterministic
+but brittle and expensive to author.
+
+This project combines the two:
+
+| | Pure LLM agent | Scripted RPA | **This project** |
+|---|---|---|---|
+| Authoring a new workflow | Just describe the goal | Hand-written scripts | **Describe the goal; the LLM records it once** |
+| Cost per run | LLM calls every step | None | **None (no LLM at replay)** |
+| Same input → same behavior | No | Yes | **Yes** |
+| Handles errors/edge cases | Improvises | Usually crashes | **Typed outcomes, recovery steps, human handoff** |
+| Auditability | Hard | Medium | **Per-run logs, screenshots, redacted evidence** |
+
+---
+
+## Use cases
+
+The engine is domain-agnostic: it works on any web app reachable by a browser. A
+workflow is a good fit when it is **repetitive, parameterizable, and trapped behind a UI**.
+
+| Domain | Example capability |
+|---|---|
+| Banking & financial ops | Look up a customer balance; open a sub-account *(the included demo)* |
+| Insurance & healthcare admin | Check claim status or eligibility in a payer portal |
+| Logistics | Pull shipment tracking or book pickups in carrier portals |
+| HR & payroll | Create employee records or update details in a legacy HRIS |
+| Finance / ERP | Enter invoices or update vendor records in an older ERP UI |
+| Customer support | Look up an account across internal admin tools without APIs |
+| QA & regression | Replay critical user journeys against a legacy app after each release |
+
+The same safety features matter in all of them: risky steps (submitting, deleting,
+moving money) pause for human approval, secrets never reach the command line or logs,
+and navigation is restricted to an allowlist of URLs.
+
+---
+
+## How it works
+
+1. **Discover (LLM, once).** Give a natural-language goal and a URL. The agent runs an
+   `observe → decide → act` loop in a real browser and records each step with robust
+   locators (labels/roles/names, with fallbacks), the inputs it parameterized, success
+   checks, and known business outcomes (e.g. "record not found").
+2. **Save the artifact.** The run becomes a JSON capability, such as
+   `myapp.lookup_order`, with typed parameters. It can be reviewed, versioned and
+   catalogued like code.
+3. **Replay (deterministic, no LLM).** Run the capability with new parameters. Every
+   run ends in one explicit result: `SUCCESS`, `BUSINESS_OUTCOME` (an expected
+   non-error result, such as "not found"), `FAILED` (with a typed reason, such as
+   `session_expired` or `element_not_found`), or a handoff to a human.
+4. **Escalate when needed.** Risky steps or stuck states hand control to a person *in
+   the same live browser session*. Their fix can become a draft locator override for review.
+
+---
+
 ## What's here
 
 ```
-mockapp/            A deliberately legacy bank back-office web app (the target surface):
-                    table layouts, no test-ids, label-only fields, and injectable
+mockapp/            Reference target: a deliberately legacy bank back-office web app
+                    (table layouts, no test-ids, label-only fields) with injectable
                     runtime errors (not-found, permission denied, interstitial dialog,
-                    session timeout, validation error).
+                    session timeout, validation error). Banking is just the demo
+                    domain; it stands in for any hard-to-automate legacy UI.
 src/cua/
   schema.py         The capability artifact schema (the contract). ★ focal point
   surface/          Perceive/act abstraction (Surface) + Playwright web implementation.
@@ -37,7 +102,7 @@ tests/              pytest suite (schema, safety, redaction, replay taxonomy).
 scripts/demo.py     End-to-end offline demo across the whole error taxonomy.
 ```
 
-★ = the load-bearing pieces the evaluation focuses on.
+★ = the core, load-bearing pieces of the design.
 
 ---
 
@@ -128,6 +193,34 @@ cua replay \
 
 ---
 
+## Automating your own app
+
+Nothing in the engine is tied to the demo app. To capture a capability for another web
+application you are authorized to automate:
+
+```bash
+cua discover \
+  --goal "Sign in, search for order 4471, and read its shipping status" \
+  --url https://internal.example.com \
+  --app-id myapp \
+  --out artifacts/myapp.read_order_status.json
+
+cua show   --artifact artifacts/myapp.read_order_status.json   # review the recorded steps
+cua replay --artifact artifacts/myapp.read_order_status.json --param order_id=5520
+```
+
+Tips:
+- Write the goal the way you'd brief a new colleague; concrete values in it (ids,
+  amounts, search terms) become typed parameters you can change at replay time.
+- Provide credentials as secrets (`CUA_SECRET_<name>`), never in the goal or `--param`.
+- Review the artifact before running it unattended; risky steps pause for approval by default.
+
+> The post-run LLM verifier (`--verify llm`) and the fix-learning prompt (`--learn llm`)
+> are currently worded for the banking demo and look up demo backend records; adapt
+> them in `src/cua/verify/` and `src/cua/learning/` for a new domain.
+
+---
+
 ## CLI reference
 
 ```bash
@@ -192,8 +285,10 @@ last via an in-memory fake surface, so the suite needs no browser.
 
 ## Notes & safety
 
-- No real bank system is involved; the target is a local mock. Never point discovery
-  at a site whose terms it would violate, and never use real credentials or PII.
+- The included demo targets a local mock app; no real bank system is involved.
+- Only automate applications you own or are authorized to automate. Never point
+  discovery at a site whose terms it would violate, and never use real credentials or
+  PII in demos.
 - Secrets are never persisted: secret inputs are stored only as `{{param}}` references
   and are redacted from all logs/evidence.
 - `.env` is git-ignored. Keep keys (and `CUA_SECRET_*`) out of the repo.

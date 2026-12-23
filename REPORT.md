@@ -1,4 +1,4 @@
-# Design write-up — Computer-Use Automation System
+# Design write-up — ReplayKit
 
 > The model discovers. The artifact becomes a reusable capability. Deterministic replay is how the AI agent invokes it in production.
 

@@ -1,7 +1,7 @@
 [project]
-name = "cua"
+name = "replaykit"
 version = "0.1.0"
-description = "Computer-Use Automation System: LLM discovers, artifact captures, deterministic replay invokes."
+description = "ReplayKit: LLM discovers, artifact captures, deterministic replay invokes."
 requires-python = ">=3.10"
 
 [project.scripts]

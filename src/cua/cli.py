@@ -221,7 +221,7 @@ def _prefix(url: str) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="cua", description="Computer-Use Automation System")
+    p = argparse.ArgumentParser(prog="cua", description="ReplayKit — computer-use automation system")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     d = sub.add_parser("discover", help="LLM-driven discovery run; emits an artifact")
